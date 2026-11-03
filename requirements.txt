@@ -1,0 +1,9 @@
+PyQt5
+pymupdf
+openpyxl
+rapidfuzz
+pytesseract
+pillow
+requests
+reportlab
+python-dotenv
