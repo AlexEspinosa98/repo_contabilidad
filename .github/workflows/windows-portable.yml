@@ -24,20 +24,30 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File empaquetado\construir_windows.ps1
 
+      - name: "Diagnóstico: autoprueba desde el código fuente"
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          python -m validador --autoprueba "$pwd\autoprueba_fuente.txt"
+          Write-Host "Código: $LASTEXITCODE"
+
       - name: "Prueba: autoprueba del .exe (plantillas, OCR, paralelo, ventana y paquete ficticio completo)"
         shell: pwsh
         run: |
           # se quita Tesseract del sistema del PATH para probar que usa el que va dentro del portable
           Rename-Item "C:\Program Files\Tesseract-OCR" "Tesseract-OCR-oculto"
-          $p = Start-Process dist\ValidadorGF16\ValidadorGF16.exe -ArgumentList '--autoprueba', "$pwd\autoprueba.txt" -Wait -PassThru
-          Get-Content autoprueba.txt
+          $p = Start-Process dist\ValidadorGF16\ValidadorGF16.exe -ArgumentList '--autoprueba', "$pwd\autoprueba.txt" -Wait -PassThru -RedirectStandardError "$pwd\exe_stderr.txt"
+          if (Test-Path exe_stderr.txt) { Get-Content exe_stderr.txt }
+          Write-Host "Código de salida: $($p.ExitCode)"
+          if (Test-Path autoprueba.txt) { Get-Content autoprueba.txt } else { Write-Host "No se creó autoprueba.txt" }
           if ($p.ExitCode -ne 0) { throw "La autoprueba falló (código $($p.ExitCode))" }
 
       - name: Publicar el portable
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ValidadorGF16-portable-windows
           path: |
             dist/ValidadorGF16-portable-windows.zip
-            autoprueba.txt
+            autoprueba*.txt
           retention-days: 30

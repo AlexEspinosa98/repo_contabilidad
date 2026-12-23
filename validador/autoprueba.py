@@ -129,21 +129,34 @@ PRUEBAS = [("Plantillas Excel", _plantillas), ("Tesseract OCR", _tesseract), ("L
 
 
 def ejecutar(reporte: Path | None = None) -> int:
+    import faulthandler
+
     base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path.cwd()
     reporte = Path(reporte) if reporte else base / "autoprueba.txt"
-    lineas = [f"Autoprueba Validador GF-16 · {time.strftime('%Y-%m-%d %H:%M:%S')}",
-              f"Ejecutable: {sys.executable}", f"Sistema: {sys.platform} · Python {sys.version.split()[0]}", ""]
+    f = open(reporte, "w", encoding="utf-8", buffering=1)  # se escribe línea a línea: si algo se cae, queda el rastro
+
+    def linea(t=""):
+        f.write(t + "\n")
+        f.flush()
+        if sys.stdout:
+            print(t, flush=True)
+
+    faulthandler.enable(file=f)  # un cierre abrupto (error nativo) también deja su traza en el reporte
+    linea(f"Autoprueba Validador GF-16 · {time.strftime('%Y-%m-%d %H:%M:%S')}")
+    linea(f"Ejecutable: {sys.executable}")
+    linea(f"Sistema: {sys.platform} · Python {sys.version.split()[0]}")
+    linea()
     fallas = 0
-    for nombre, f in PRUEBAS:
+    for nombre, prueba in PRUEBAS:
+        linea(f"...     {nombre}")
         try:
-            lineas.append(f"[OK]    {nombre}: {f()}")
-        except Exception as e:
+            linea(f"[OK]    {nombre}: {prueba()}")
+        except BaseException as e:  # incluye SystemExit
             fallas += 1
-            lineas.append(f"[FALLA] {nombre}: {type(e).__name__}: {e}")
-            lineas.append("        " + traceback.format_exc().strip().replace("\n", "\n        "))
-    lineas += ["", "RESULTADO: " + ("TODO FUNCIONA" if not fallas else f"{fallas} PRUEBA(S) FALLARON")]
-    texto = "\n".join(lineas)
-    reporte.write_text(texto, encoding="utf-8")
-    if sys.stdout:
-        print(texto)
+            linea(f"[FALLA] {nombre}: {type(e).__name__}: {e}")
+            linea("        " + traceback.format_exc().strip().replace("\n", "\n        "))
+    linea()
+    linea("RESULTADO: " + ("TODO FUNCIONA" if not fallas else f"{fallas} PRUEBA(S) FALLARON"))
+    faulthandler.disable()
+    f.close()
     return 1 if fallas else 0
