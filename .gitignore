@@ -12,3 +12,10 @@ ejemplo/
 # compilación
 dist/
 build/
+# documentos con datos reales (quedan solo en este computador)
+docs/capturas/
+docs/*.pdf
+*.pdf
+*.xlsx
+!validador/plantillas/*.xlsx
+result/

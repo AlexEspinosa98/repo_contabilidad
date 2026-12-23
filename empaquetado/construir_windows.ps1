@@ -1,6 +1,6 @@
 # Arma el portable de Windows:  dist\ValidadorGF16-portable-windows.zip
-# Requisitos en la máquina que COMPILA (no en la que usa el portable): Python 3.12 y Tesseract-OCR
-# instalado en "C:\Program Files\Tesseract-OCR" (choco install tesseract).
+# Este script lo corre la MÁQUINA QUE FABRICA el portable (GitHub Actions). El PC del usuario final
+# no necesita nada: el resultado trae Python, librerías y Tesseract dentro.
 # Uso (PowerShell, desde la raíz del repo):  powershell -ExecutionPolicy Bypass -File empaquetado\construir_windows.ps1
 $ErrorActionPreference = "Stop"
 $raiz = Split-Path -Parent $PSScriptRoot
@@ -22,20 +22,22 @@ if (-not (Test-Path $spa)) {
     Invoke-WebRequest "https://github.com/tesseract-ocr/tessdata_fast/raw/main/spa.traineddata" -OutFile $spa
 }
 
-# --- documentación
-Copy-Item "docs\Manual de usuario - Validador GF-16.pdf" $app -ErrorAction SilentlyContinue
+# --- instrucciones (el portable no lleva documentos con datos reales)
 @"
 VALIDADOR GF-16 - Universidad del Magdalena (version portable para Windows)
 
-No requiere instalacion. Descomprima esta carpeta completa (por ejemplo en el Escritorio)
-y abra  ValidadorGF16.exe  con doble clic.
+NO REQUIERE INSTALAR NADA: esta carpeta ya trae Python, todas las librerias y el lector OCR
+(Tesseract en espanol). No necesita internet.
 
-- No mueva el .exe fuera de la carpeta: necesita la subcarpeta _internal y la carpeta tesseract (OCR).
-- Para comprobar que todo funciona en este PC:  abra una ventana de comandos (cmd) en esta carpeta y escriba
+1. Copie esta carpeta completa al PC (USB, red, etc.) y, si viene en .zip, descomprimala.
+2. Abra  ValidadorGF16.exe  con doble clic.
+
+- No mueva el .exe fuera de la carpeta: necesita la subcarpeta _internal y la carpeta tesseract.
+- Para comprobar que todo funciona en este PC: abra una ventana de comandos (cmd) en esta carpeta y escriba
       ValidadorGF16.exe --autoprueba
-  y luego abra el archivo  autoprueba.txt  que se crea aqui (debe decir "TODO FUNCIONA").
+  Se crea el archivo  autoprueba.txt  aqui mismo: debe terminar en "TODO FUNCIONA".
+  (La prueba usa un paquete inventado; no toca ningun documento real.)
 - Uso sin ventana:  ValidadorGF16.exe "CARPETA DEL PAQUETE" --salida "CARPETA DE SALIDA"
-- Manual completo: "Manual de usuario - Validador GF-16.pdf" (en esta misma carpeta).
 - Si Windows muestra "Windows protegio su PC": clic en "Mas informacion" -> "Ejecutar de todas formas"
   (el programa no esta firmado digitalmente).
 "@ | Set-Content -Encoding UTF8 "$app\LEAME.txt"

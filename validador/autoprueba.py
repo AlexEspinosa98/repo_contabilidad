@@ -75,8 +75,57 @@ def _ventana():
     return "ventana principal creada"
 
 
+CUFE_PRUEBA = "ab12" * 24  # 96 caracteres hexadecimales
+
+
+def _paquete_ficticio(carpeta: Path):
+    """Paquete inventado (no contiene datos reales): una OP con su factura y su comprobante de egreso."""
+    import pymupdf
+
+    def pdf(ruta: Path, paginas: list[str]):
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        doc = pymupdf.open()
+        for texto in paginas:
+            doc.new_page().insert_text((50, 60), texto, fontsize=10)
+        doc.save(ruta)
+
+    pdf(carpeta / "OP" / "1. 99999 PROVEEDOR DE PRUEBA SAS.pdf", [
+        "OBLIGACION PRESUPUESTAL\nNUMERO: 99999\nFECHA: 01/09/2026\n"
+        "A FAVOR DE: 900123456-1 PROVEEDOR DE PRUEBA SAS\nVALOR: 1190000.00\n"
+        "CONCEPTO: PAGO FACTURA No. FP-1\nIMPUTACION\n13841301 Devolucion de IVA 190000.00",
+        "FACTURA ELECTRONICA DE VENTA\nNumero de Factura: FP-1\nFecha de Emision: 25/08/2026\n"
+        "Datos del Emisor\nRazon Social: PROVEEDOR DE PRUEBA SAS\nNit del Emisor: 900123456-1\n"
+        "Total Bruto Factura 1000000.00\nIVA IVA 190000.00\nTotal factura (=) 1190000.00\n"
+        f"CUFE:\n{CUFE_PRUEBA[:48]}\n{CUFE_PRUEBA[48:]}"])  # partido en 2 líneas para que quepa en la página
+    pdf(carpeta / "EGRESO" / "1.pdf", [
+        "COMPROBANTE EGRESO No: 50001\nFECHA: 02/09/2026\nCEDULA O NIT: 900123456\nOP 99999\nTOTAL 1190000.00"])
+
+
+def _proceso_completo():
+    import tempfile
+
+    from .service import ejecutar as procesar
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        _paquete_ficticio(tmp / "paquete")
+        res = procesar(tmp / "paquete", salida=tmp / "salida", ocr=False)
+        for k in ("salida", "corregido", "indice"):
+            if not res.get(k) or not Path(res[k]).exists():
+                raise RuntimeError(f"no se generó el archivo «{k}»")
+        regs = res["registros"]
+        if len(regs) != 1:
+            raise RuntimeError(f"se esperaba 1 factura y salieron {len(regs)}")
+        r = regs[0]
+        if r.valores.get("I") != 190000 or r.valores.get("D") != "FP-1" or r.cufe != CUFE_PRUEBA:
+            raise RuntimeError(f"valores leídos incorrectos: {r.valores} CUFE={r.cufe}")
+        if not r.valores.get("B"):
+            raise RuntimeError("no se asoció el comprobante de egreso")
+    return "paquete de prueba → MARCADO, CORREGIDO e ÍNDICE generados; factura, IVA, CUFE y egreso correctos"
+
+
 PRUEBAS = [("Plantillas Excel", _plantillas), ("Tesseract OCR", _tesseract), ("Lectura OCR", _ocr),
-           ("Procesamiento en paralelo", _paralelo), ("Interfaz gráfica", _ventana)]
+           ("Procesamiento en paralelo", _paralelo), ("Interfaz gráfica", _ventana),
+           ("Proceso completo (paquete de prueba ficticio)", _proceso_completo)]
 
 
 def ejecutar(reporte: Path | None = None) -> int:
