@@ -1,0 +1,55 @@
+name: Portable Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, empaquetado-windows]
+    paths: ["validador/**", "empaquetado/**", "requirements.txt", ".github/workflows/windows-portable.yml"]
+
+jobs:
+  construir:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar Tesseract (solo para copiarlo dentro del portable)
+        run: choco install tesseract -y --no-progress
+
+      - name: Construir el portable
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File empaquetado\construir_windows.ps1
+
+      - name: "Prueba 1: autoprueba dentro del .exe (plantillas, OCR, paralelo, ventana)"
+        shell: pwsh
+        run: |
+          # se quita Tesseract del sistema del PATH para probar que usa el que va dentro del portable
+          Rename-Item "C:\Program Files\Tesseract-OCR" "Tesseract-OCR-oculto"
+          $p = Start-Process dist\ValidadorGF16\ValidadorGF16.exe -ArgumentList '--autoprueba', "$pwd\autoprueba.txt" -Wait -PassThru
+          Get-Content autoprueba.txt
+          if ($p.ExitCode -ne 0) { throw "La autoprueba falló (código $($p.ExitCode))" }
+
+      - name: "Prueba 2: procesar un paquete real con el .exe"
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force prueba\OP | Out-Null
+          Copy-Item "1. 37441 ELISA LORENA ORTEGA HOWARD.pdf" prueba\OP\
+          $p = Start-Process dist\ValidadorGF16\ValidadorGF16.exe -ArgumentList "`"$pwd\prueba`"", '--salida', "`"$pwd\salida`"" -Wait -PassThru
+          Get-ChildItem salida
+          if ($p.ExitCode -ne 0) { throw "El procesamiento falló (código $($p.ExitCode))" }
+          foreach ($f in '*MARCADO.xlsx', '*CORREGIDO.xlsx', 'GD-FXX*.xlsx') {
+            if (-not (Get-ChildItem salida -Filter $f)) { throw "No se generó $f" }
+          }
+
+      - name: Publicar el portable
+        uses: actions/upload-artifact@v4
+        with:
+          name: ValidadorGF16-portable-windows
+          path: |
+            dist/ValidadorGF16-portable-windows.zip
+            autoprueba.txt
+          retention-days: 30

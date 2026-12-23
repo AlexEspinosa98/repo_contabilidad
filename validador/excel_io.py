@@ -54,7 +54,7 @@ def _quitar_vinculos_externos(wb):
 
 
 def escribir(origen: Path, destino: Path, resultados: list[ResultadoFila], nuevas: list[Nueva],
-             casos_sin_factura: list[str] | None = None):
+             casos_sin_factura: list[str] | None = None, lote=None):
     wb = openpyxl.load_workbook(origen)
     _quitar_vinculos_externos(wb)
     ws = wb.worksheets[0]
@@ -121,5 +121,8 @@ def escribir(origen: Path, destino: Path, resultados: list[ResultadoFila], nueva
     wr.column_dimensions["A"].width = 26
     wr.column_dimensions["B"].width = 62
 
+    if lote is not None:
+        from .relacion import _hoja_alertas
+        _hoja_alertas(wb, lote)
     wb.save(destino)
     return conteo

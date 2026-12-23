@@ -23,6 +23,7 @@ class Fila:
 class Celda:
     estado: str
     nota: str = ""
+    valor: object = None  # valor según el PDF (para el Excel corregido)
 
 
 @dataclass
@@ -30,6 +31,7 @@ class ResultadoFila:
     fila: Fila
     celdas: dict[str, Celda] = field(default_factory=dict)
     obs: list[str] = field(default_factory=list)
+    cufe: str | None = None
 
 
 @dataclass
@@ -94,7 +96,7 @@ def validar(filas: list[Fila], casos: dict[int, Caso]) -> tuple[list[ResultadoFi
             hallados = [c for c in casos.values() if any(norm_id(f.numero) == n for f in c.facturas)] if n else []
             if len(hallados) == 1:
                 caso = hallados[0]
-                r.celdas["C"] = Celda(DIFF, f"El PDF dice OP {caso.op}")
+                r.celdas["C"] = Celda(DIFF, f"El PDF dice OP {caso.op}", caso.op)
                 r.obs.append(f"C: OP digitada {op}, pero la factura está en '{caso.archivo}' (OP {caso.op}).")
             else:
                 for c in "BCDEFGHIJ":
@@ -107,7 +109,7 @@ def validar(filas: list[Fila], casos: dict[int, Caso]) -> tuple[list[ResultadoFi
         # A: consecutivo vs. prefijo del nombre del archivo
         if caso.seq is not None and _int(fila.v.get("A")) is not None:
             ok = caso.seq == _int(fila.v["A"])
-            r.celdas["A"] = Celda(OK if ok else DIFF, "" if ok else f"Archivo dice No. {caso.seq}")
+            r.celdas["A"] = Celda(OK if ok else DIFF, "" if ok else f"Archivo dice No. {caso.seq}", caso.seq)
             if not ok:
                 r.obs.append(f"A: No. digitado {fila.v['A']}, archivo '{caso.archivo}' empieza por {caso.seq}.")
 
@@ -118,9 +120,13 @@ def validar(filas: list[Fila], casos: dict[int, Caso]) -> tuple[list[ResultadoFi
             r.obs.append(f"Falta Comprobante de Egreso en '{caso.archivo}' (no se valida Fecha de Pago).")
             r.celdas["B"] = Celda(NA)
         else:
-            eg = caso.egresos[0]
-            ok = eg.fecha == _as_date(fila.v.get("B"))
-            r.celdas["B"] = Celda(OK if ok else DIFF, "" if ok else f"Comprobante egreso {eg.numero} (pág. {eg.pages[0]}): {_fmt(eg.fecha)}")
+            digitada = _as_date(fila.v.get("B"))
+            con_fecha = [e for e in caso.egresos if e.fecha]
+            # vale cualquiera de los egresos de la OP; si ninguno coincide, se sugiere el último pago
+            eg = next((e for e in con_fecha if e.fecha == digitada), None) or \
+                (max(con_fecha, key=lambda e: e.fecha) if con_fecha else caso.egresos[0])
+            ok = eg.fecha == digitada
+            r.celdas["B"] = Celda(OK if ok else DIFF, "" if ok else f"Comprobante egreso {eg.numero} (pág. {eg.pages[0]}): {_fmt(eg.fecha)}", eg.fecha)
             if not ok:
                 r.obs.append(f"B: Fecha de pago {_fmt(fila.v.get('B'))} vs comprobante de egreso {eg.numero} (pág. {eg.pages[0]}): {_fmt(eg.fecha)}.")
 
@@ -135,10 +141,10 @@ def validar(filas: list[Fila], casos: dict[int, Caso]) -> tuple[list[ResultadoFi
             r.obs.append(f"D: Factura {fila.v.get('D')} no aparece en '{caso.archivo}' (facturas halladas: {hall}). Falta la factura o está mal digitada.")
             continue
         usadas.add((caso.op, id(fac)))
-        ref = f"factura {fac.numero} (pág. {fac.pages[0]}{', OCR' if fac.fuente == 'ocr' else ', LLM' if fac.fuente == 'llm' else ''})"
+        ref = f"factura {fac.numero} (pág. {fac.pages[0]}{', OCR' if fac.fuente == 'ocr' else ', LLM' if fac.fuente == 'llm' else ', datos de la OP' if fac.fuente == 'op' else ''})"
 
         def cmp(col, ok, pdf_val):
-            r.celdas[col] = Celda(OK if ok else DIFF, "" if ok else f"PDF: {_fmt(pdf_val)}")
+            r.celdas[col] = Celda(OK if ok else DIFF, "" if ok else f"PDF: {_fmt(pdf_val)}", pdf_val)
             if not ok:
                 r.obs.append(f"{col}: digitado {_fmt(fila.v.get(col))} vs {ref}: {_fmt(pdf_val)}.")
 
@@ -171,9 +177,12 @@ def validar(filas: list[Fila], casos: dict[int, Caso]) -> tuple[list[ResultadoFi
     # alertas a nivel de OP (sobre la primera fila de cada OP)
     for op, grupo in por_op.items():
         caso = casos.get(op)
-        if not caso or not caso.ops:
+        if not caso:
             continue
         r0 = next(r for r in resultados if r.fila is grupo[0])
+        r0.obs.extend(a for a in caso.alertas if a not in r0.obs and not a.startswith("Falta el comprobante"))
+        if not caso.ops:
+            continue
         sum_i = sum(_num(f.v.get("I")) or 0 for f in grupo)
         dev = caso.ops[0].iva_devolucion
         if dev is not None and abs(dev - sum_i) > TOL_MONTO:
@@ -181,7 +190,10 @@ def validar(filas: list[Fila], casos: dict[int, Caso]) -> tuple[list[ResultadoFi
 
     nuevas = []
     for op, caso in casos.items():
-        fecha_pago = caso.egresos[0].fecha if caso.egresos else None
+        if getattr(caso, "no_aplica", ""):
+            continue  # la OP no registra Devolución de IVA: no se sugiere agregarla
+        fechas = [e.fecha for e in caso.egresos if e.fecha]
+        fecha_pago = max(fechas) if fechas else None
         for f in caso.facturas:
             if (op, id(f)) not in usadas and (f.iva is None or f.iva > 0):
                 nuevas.append(Nueva(caso, f, fecha_pago, op))

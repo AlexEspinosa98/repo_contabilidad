@@ -2,3 +2,13 @@
 __pycache__/
 ~$*
 *VALIDADO*.xlsx
+*MARCADO*.xlsx
+*CORREGIDO*.xlsx
+.DS_Store
+
+# datos reales de los paquetes (no se suben)
+IA RECUPERACION DE IVA/
+ejemplo/
+# compilación
+dist/
+build/
